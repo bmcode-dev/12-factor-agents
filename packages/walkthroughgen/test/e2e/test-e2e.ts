@@ -5,9 +5,9 @@ import { withMockedConsole } from "../utils/console-mock";
 import { withTmpDir } from "../utils/temp-dir";
 
 describe("CLI basics", () => {
-  it("should handle --help flag", () => {
-    const output = withMockedConsole(() => {
-      cli(["--help"]);
+  it("should handle --help flag", async () => {
+    const output = await withMockedConsole(async () => {
+      await cli(["--help"]);
     });
 
     expect(output).toContain("USAGE:");
@@ -15,9 +15,9 @@ describe("CLI basics", () => {
     expect(output).toContain("--help, -h");
   });
 
-  it("should handle -h flag", () => {
-    const output = withMockedConsole(() => {
-      cli(["-h"]);
+  it("should handle -h flag", async () => {
+    const output = await withMockedConsole(async () => {
+      await cli(["-h"]);
     });
 
     expect(output).toContain("USAGE:");
@@ -25,46 +25,46 @@ describe("CLI basics", () => {
     expect(output).toContain("--help, -h");
   });
 
-  it("should show error for missing yaml file path", () => {
-    const output = withMockedConsole(() => {
-      cli(["generate"]);
+  it("should show error for missing yaml file path", async () => {
+    const output = await withMockedConsole(async () => {
+      await cli(["generate"]);
     });
 
     expect(output).toContain("Error: YAML file path is required");
   });
 
-  it("should show error for non-existent yaml file", () => {
-    const output = withMockedConsole(() => {
-      cli(["generate", "non-existent.yaml"]);
+  it("should show error for non-existent yaml file", async () => {
+    const output = await withMockedConsole(async () => {
+      await cli(["generate", "non-existent.yaml"]);
     });
 
     expect(output).toContain("Error: Could not read YAML file");
   });
 
-  it("should show error for invalid yaml content", () => {
-    withTmpDir((tempDir: string) => {
+  it("should show error for invalid yaml content", async () => {
+    await withTmpDir(async (tempDir: string) => {
       fs.writeFileSync(
         path.join(tempDir, 'invalid.yaml'),
         `invalid: yaml: content: [}`
       );
 
-      const output = withMockedConsole(() => {
-        cli(["generate", path.join(tempDir, "invalid.yaml")]);
+      const output = await withMockedConsole(async () => {
+        await cli(["generate", path.join(tempDir, "invalid.yaml")]);
       });
 
       expect(output).toContain("Error: Could not parse YAML content");
     });
   });
 
-  it("should show error for missing required fields", () => {
-    withTmpDir((tempDir: string) => {
+  it("should show error for missing required fields", async () => {
+    await withTmpDir(async (tempDir: string) => {
       fs.writeFileSync(
         path.join(tempDir, 'missing-fields.yaml'),
         `some_field: "some value"`
       );
 
-      const output = withMockedConsole(() => {
-        cli(["generate", path.join(tempDir, "missing-fields.yaml")]);
+      const output = await withMockedConsole(async () => {
+        await cli(["generate", path.join(tempDir, "missing-fields.yaml")]);
       });
 
       expect(output).toContain("Error: Invalid YAML structure");
@@ -72,9 +72,9 @@ describe("CLI basics", () => {
     });
   });
 
-  it("should show unknown command message", () => {
-    const output = withMockedConsole(() => {
-      cli(["unknown"]);
+  it("should show unknown command message", async () => {
+    const output = await withMockedConsole(async () => {
+      await cli(["unknown"]);
     });
 
     expect(output).toContain("Unknown command");
@@ -83,16 +83,16 @@ describe("CLI basics", () => {
 }); 
 
 describe("CLI generate basic markdown", () => {
-  it("should generate basic markdown", () => {
-    withTmpDir((tempDir: string) => {
+  it("should generate basic markdown", async () => {
+    await withTmpDir(async (tempDir: string) => {
       fs.writeFileSync(
         path.join(tempDir, 'walkthrough.yaml'),
         `title: "setting up a typescript cli"
 text: "this is a walkthrough for setting up a typescript cli"`
       );
 
-      const output = withMockedConsole(() => {
-        cli(["generate", path.join(tempDir, "walkthrough.yaml")]);
+      const output = await withMockedConsole(async () => {
+        await cli(["generate", path.join(tempDir, "walkthrough.yaml")]);
       });
 
       expect(fs.existsSync(path.join(tempDir, 'walkthrough.md'))).toBe(true);
@@ -103,8 +103,8 @@ text: "this is a walkthrough for setting up a typescript cli"`
     });
   });
 
-  it("should generate markdown with a section", () => {
-    withTmpDir((tempDir: string) => {
+  it("should generate markdown with a section", async () => {
+    await withTmpDir(async (tempDir: string) => {
       fs.writeFileSync(
         path.join(tempDir, 'walkthrough.yaml'),
         `title: "setting up a typescript cli"
@@ -114,8 +114,8 @@ sections:
     text: "First, let's install the necessary dependencies"`
       );
 
-      const output = withMockedConsole(() => {
-        cli(["generate", path.join(tempDir, "walkthrough.yaml")]);
+      const output = await withMockedConsole(async () => {
+        await cli(["generate", path.join(tempDir, "walkthrough.yaml")]);
       });
 
       expect(fs.existsSync(path.join(tempDir, 'walkthrough.md'))).toBe(true);
@@ -128,8 +128,8 @@ sections:
     });
   });
 
-  it("should generate markdown with sections and steps", () => {
-    withTmpDir((tempDir: string) => {
+  it("should generate markdown with sections and steps", async () => {
+    await withTmpDir(async (tempDir: string) => {
       fs.mkdirSync(path.join(tempDir, 'walkthrough'), { recursive: true });
       
       fs.writeFileSync(
@@ -168,8 +168,8 @@ sections:
         }`
       );
       
-      const output = withMockedConsole(() => {
-        cli(["generate", path.join(tempDir, "walkthrough.yaml")]);
+      const output = await withMockedConsole(async () => {
+        await cli(["generate", path.join(tempDir, "walkthrough.yaml")]);
       });
 
       expect(fs.existsSync(path.join(tempDir, 'build/walkthrough.md'))).toBe(true);
@@ -216,8 +216,8 @@ You should see packages being installed
 });
 
 describe("CLI generate from example", () => {
-  it("should generate markdown from the typescript example", () => {
-    withTmpDir((tempDir: string) => {
+  it("should generate markdown from the typescript example", async () => {
+    await withTmpDir(async (tempDir: string) => {
       const exampleBasePath = path.resolve(__dirname, '../../examples/typescript');
       const exampleWalkthroughDir = path.join(exampleBasePath, 'walkthrough');
       
@@ -231,8 +231,8 @@ describe("CLI generate from example", () => {
       fs.cpSync(exampleWalkthroughDir, destWalkthroughSubDir, { recursive: true });
 
       // Run CLI
-      const output = withMockedConsole(() => {
-        cli(["generate", destYamlPath]);
+      const output = await withMockedConsole(async () => {
+        await cli(["generate", destYamlPath]);
       });
 
       // Assertions
@@ -250,8 +250,8 @@ describe("CLI generate from example", () => {
 });
 
 describe("CLI generate with diffs", () => {
-  it("should show diffs when files are overwritten", () => {
-    withTmpDir((tempDir: string) => {
+  it("should show diffs when files are overwritten", async () => {
+    await withTmpDir(async (tempDir: string) => {
       fs.mkdirSync(path.join(tempDir, 'walkthrough'), { recursive: true });
       
       // Create initial package.json
@@ -300,8 +300,8 @@ sections:
         file: {src: ./walkthrough/v2-package.json, dest: package.json}`
       );
 
-      const output = withMockedConsole(() => {
-        cli(["generate", path.join(tempDir, "walkthrough.yaml")]);
+      const output = await withMockedConsole(async () => {
+        await cli(["generate", path.join(tempDir, "walkthrough.yaml")]);
       });
 
       expect(fs.existsSync(path.join(tempDir, 'walkthrough.md'))).toBe(true);
@@ -342,8 +342,8 @@ sections:
 });
 
 describe("CLI generate with folders target", () => {
-  it("should create base folders directory", () => {
-    withTmpDir((tempDir: string) => {
+  it("should create base folders directory", async () => {
+    await withTmpDir(async (tempDir: string) => {
       fs.writeFileSync(
         path.join(tempDir, 'walkthrough.yaml'),
         `title: "Test Folders"
@@ -355,8 +355,8 @@ sections:
     text: "First section text"`
       );
 
-      const output = withMockedConsole(() => {
-        cli(["generate", path.join(tempDir, "walkthrough.yaml")]);
+      const output = await withMockedConsole(async () => {
+        await cli(["generate", path.join(tempDir, "walkthrough.yaml")]);
       });
 
       expect(fs.existsSync(path.join(tempDir, 'build/by-section'))).toBe(true);
@@ -364,8 +364,8 @@ sections:
     });
   });
 
-  it("should create first section folder with README", () => {
-    withTmpDir((tempDir: string) => {
+  it("should create first section folder with README", async () => {
+    await withTmpDir(async (tempDir: string) => {
       fs.writeFileSync(
         path.join(tempDir, 'walkthrough.yaml'),
         `title: "Test Folders"
@@ -378,8 +378,8 @@ sections:
     text: "First section text"`
       );
 
-      const output = withMockedConsole(() => {
-        cli(["generate", path.join(tempDir, "walkthrough.yaml")]);
+      const output = await withMockedConsole(async () => {
+        await cli(["generate", path.join(tempDir, "walkthrough.yaml")]);
       });
 
       const sectionPath = path.join(tempDir, 'build/by-section/00-first-section');
@@ -393,8 +393,8 @@ sections:
     });
   });
 
-  it("should copy files to the section's working directory", () => {
-    withTmpDir((tempDir: string) => {
+  it("should copy files to the section's working directory", async () => {
+    await withTmpDir(async (tempDir: string) => {
       // Create source file
       fs.mkdirSync(path.join(tempDir, 'walkthrough'), { recursive: true });
       fs.writeFileSync(
@@ -418,8 +418,8 @@ sections:
         file: {src: ./walkthrough/file.ts, dest: src/file.ts}`
       );
 
-      const output = withMockedConsole(() => {
-        cli(["generate", path.join(tempDir, "walkthrough.yaml")]);
+      const output = await withMockedConsole(async () => {
+        await cli(["generate", path.join(tempDir, "walkthrough.yaml")]);
       });
 
       // Check source file was copied to section's walkthrough directory
@@ -437,8 +437,8 @@ sections:
     });
   });
 
-  it("should include files from previous sections", () => {
-    withTmpDir((tempDir: string) => {
+  it("should include files from previous sections", async () => {
+    await withTmpDir(async (tempDir: string) => {
       // Create source files
       fs.mkdirSync(path.join(tempDir, 'walkthrough'), { recursive: true });
       fs.writeFileSync(
@@ -472,8 +472,8 @@ sections:
         file: {src: ./walkthrough/file2.ts, dest: src/file2.ts}`
       );
 
-      const output = withMockedConsole(() => {
-        cli(["generate", path.join(tempDir, "walkthrough.yaml")]);
+      const output = await withMockedConsole(async () => {
+        await cli(["generate", path.join(tempDir, "walkthrough.yaml")]);
       });
 
       // Check first section does NOT have its own file
@@ -497,8 +497,8 @@ sections:
     });
   });
 
-  it("should correctly generate section folders with dir creation and specific file content", () => {
-    withTmpDir((tempDir: string) => {
+  it("should correctly generate section folders with dir creation and specific file content", async () => {
+    await withTmpDir(async (tempDir: string) => {
       // --- Setup source files ---
       fs.mkdirSync(path.join(tempDir, 'walkthrough'), { recursive: true });
       
@@ -581,7 +581,7 @@ sections:
       fs.writeFileSync(path.join(tempDir, 'walkthrough.yaml'), walkthroughYamlContent);
 
       // --- Run CLI ---
-      cli(["generate", path.join(tempDir, "walkthrough.yaml")]);
+      await cli(["generate", path.join(tempDir, "walkthrough.yaml")]);
 
       // --- Assertions ---
       const cleanupSectionPath = path.join(tempDir, 'build/sections/00-cleanup');
@@ -641,8 +641,8 @@ sections:
     });
   });
 
-  it("should execute commands in the working directory for folders target", () => {
-    withTmpDir((tempDir: string) => {
+  it("should execute commands in the working directory for folders target", async () => {
+    await withTmpDir(async (tempDir: string) => {
       // Create walkthrough.yaml
       fs.writeFileSync(
         path.join(tempDir, 'walkthrough.yaml'),
@@ -669,7 +669,7 @@ sections:
       );
 
       // Run CLI
-      cli(["generate", path.join(tempDir, "walkthrough.yaml")]);
+      await cli(["generate", path.join(tempDir, "walkthrough.yaml")]);
 
       // Assertions
       const firstSectionPath = path.join(tempDir, 'build/cmd-test/00-section-with-command');
@@ -696,8 +696,8 @@ sections:
     });
   });
 
-  it("should handle incremental commands correctly", () => {
-    withTmpDir((tempDir: string) => {
+  it("should handle incremental commands correctly", async () => {
+    await withTmpDir(async (tempDir: string) => {
       // Create walkthrough.yaml
       fs.writeFileSync(
         path.join(tempDir, 'walkthrough.yaml'),
@@ -724,7 +724,7 @@ sections:
       );
 
       // Run CLI
-      cli(["generate", path.join(tempDir, "walkthrough.yaml")]);
+      await cli(["generate", path.join(tempDir, "walkthrough.yaml")]);
 
       // Check markdown output - ALL commands should be in markdown
       const markdownContent = fs.readFileSync(path.join(tempDir, 'walkthrough.md'), 'utf8');
@@ -744,8 +744,8 @@ sections:
     });
   });
 
-  it("should generate section READMEs with diffs and show file blocks", () => {
-    withTmpDir((tempDir: string) => {
+  it("should generate section READMEs with diffs and show file blocks", async () => {
+    await withTmpDir(async (tempDir: string) => {
       // Create source files
       fs.mkdirSync(path.join(tempDir, 'walkthrough'), { recursive: true });
       fs.writeFileSync(
@@ -789,7 +789,7 @@ sections:
       );
 
       // Run CLI
-      cli(["generate", path.join(tempDir, "walkthrough.yaml")]);
+      await cli(["generate", path.join(tempDir, "walkthrough.yaml")]);
 
       // Check first section README
       const firstSectionPath = path.join(tempDir, 'build/sections/00-first-section');
