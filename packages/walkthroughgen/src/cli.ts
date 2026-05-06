@@ -40,17 +40,31 @@ function getSectionBaseName(section: Section): string {
   return section.name || section.title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 }
 
+function resolveSecure(basePath: string, targetPath: string): string {
+  const resolvedBase = path.resolve(basePath);
+  const resolvedTarget = path.resolve(resolvedBase, targetPath);
+
+  const relative = path.relative(resolvedBase, resolvedTarget);
+  const isInside = relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
+
+  if (!isInside) {
+    throw new Error(`Path traversal detected: ${targetPath} resolves outside of allowed directory`);
+  }
+
+  return resolvedTarget;
+}
+
 function copySourceFiles(srcFile: string, projectRoot: string, sectionDir: string): void {
-  const srcAbsPath = path.resolve(projectRoot, srcFile);
+  const srcAbsPath = resolveSecure(projectRoot, srcFile);
   const relPath = path.relative(projectRoot, srcAbsPath);
-  const destPath = path.join(sectionDir, relPath);
+  const destPath = resolveSecure(sectionDir, relPath);
   fs.mkdirSync(path.dirname(destPath), { recursive: true });
   fs.copyFileSync(srcAbsPath, destPath);
 }
 
 function copyWorkingFile(srcFile: string, destFile: string, sectionDir: string): void {
-  const srcPath = path.join(sectionDir, srcFile);
-  const destPath = path.join(sectionDir, destFile);
+  const srcPath = resolveSecure(sectionDir, srcFile);
+  const destPath = resolveSecure(sectionDir, destFile);
   fs.mkdirSync(path.dirname(destPath), { recursive: true });
   fs.copyFileSync(srcPath, destPath);
 }
@@ -83,21 +97,29 @@ function applyStepsToWorkingDir(
   for (const step of steps) {
     // Handle dir creation
     if (step.dir?.create) {
-      const dirToCreate = path.join(workingDir, step.dir.path);
-      fs.mkdirSync(dirToCreate, { recursive: true });
+      try {
+        const dirToCreate = resolveSecure(workingDir, step.dir.path);
+        fs.mkdirSync(dirToCreate, { recursive: true });
+      } catch (error: any) {
+        console.warn(`Warning: Could not create directory ${step.dir.path}: ${error.message}`);
+      }
     }
 
     // Handle file copy
     if (step.file?.src) {
-      // Copy to working directory
-      const srcAbsPath = path.resolve(projectRoot, step.file.src);
-      const destPath = path.join(workingDir, step.file.dest);
-      fs.mkdirSync(path.dirname(destPath), { recursive: true });
-      fs.copyFileSync(srcAbsPath, destPath);
+      try {
+        // Copy to working directory
+        const srcAbsPath = resolveSecure(projectRoot, step.file.src);
+        const destPath = resolveSecure(workingDir, step.file.dest);
+        fs.mkdirSync(path.dirname(destPath), { recursive: true });
+        fs.copyFileSync(srcAbsPath, destPath);
 
-      // If a section path is provided, also copy source file to section's walkthrough/
-      if (sectionPath) {
-        copySourceFiles(step.file.src, projectRoot, sectionPath);
+        // If a section path is provided, also copy source file to section's walkthrough/
+        if (sectionPath) {
+          copySourceFiles(step.file.src, projectRoot, sectionPath);
+        }
+      } catch (error: any) {
+        console.warn(`Warning: Could not process file step ${step.file.src}: ${error.message}`);
       }
     }
 
@@ -251,8 +273,19 @@ function generateRichSectionMarkdown(
       }
 
       if (step.file) {
-        const srcAbsolutePath = path.resolve(projectRoot, step.file.src);
-        const destRelativePath = path.normalize(step.file.dest);
+        let srcAbsolutePath: string;
+        let destRelativePath: string;
+        try {
+          srcAbsolutePath = resolveSecure(projectRoot, step.file.src);
+          const destNormalized = path.normalize(step.file.dest);
+          if (destNormalized.startsWith('..') || path.isAbsolute(destNormalized)) {
+            throw new Error(`Invalid destination path: ${step.file.dest}`);
+          }
+          destRelativePath = destNormalized;
+        } catch (error: any) {
+          console.warn(`Warning: Invalid path in step: ${step.text || 'Unnamed step'} - ${error.message}`);
+          continue;
+        }
 
         let newContent: string;
         try {
@@ -396,7 +429,7 @@ OPTIONS:
         // Ensure target.folders is an object with a path property
         if (target.folders && typeof target.folders === 'object' && target.folders.path) {
           const currentFoldersTarget = target.folders; // Assign to a new const for type narrowing
-          const foldersBasePath = path.join(path.dirname(yamlPath), currentFoldersTarget.path);
+          const foldersBasePath = resolveSecure(path.dirname(yamlPath), currentFoldersTarget.path);
           console.log('Creating folders base path:', foldersBasePath);
           fs.mkdirSync(foldersBasePath, { recursive: true });
 
@@ -447,7 +480,7 @@ OPTIONS:
 
               // Create final directory if specified
               if (currentFoldersTarget.final?.dirName) {
-                const finalDirPath = path.join(foldersBasePath, currentFoldersTarget.final.dirName);
+                const finalDirPath = resolveSecure(foldersBasePath, currentFoldersTarget.final.dirName);
                 fs.mkdirSync(finalDirPath, { recursive: true });
                 copyDirectory(workingDir, finalDirPath);
 
@@ -483,8 +516,20 @@ OPTIONS:
               markdown += `${step.text}\n\n`;
             }
             if (step.file) {
-              const srcAbsolutePath = path.resolve(projectRoot, step.file.src);
-              const destRelativePath = path.normalize(step.file.dest);
+              let srcAbsolutePath: string;
+              let destRelativePath: string;
+
+              try {
+                srcAbsolutePath = resolveSecure(projectRoot, step.file.src);
+                const destNormalized = path.normalize(step.file.dest);
+                if (destNormalized.startsWith('..') || path.isAbsolute(destNormalized)) {
+                  throw new Error(`Invalid destination path: ${step.file.dest}`);
+                }
+                destRelativePath = destNormalized;
+              } catch (error: any) {
+                console.warn(`Warning: Invalid path in step: ${step.text || 'Unnamed step'} - ${error.message}`);
+                continue;
+              }
 
               let newContent: string;
               try {
