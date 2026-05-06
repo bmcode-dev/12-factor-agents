@@ -342,9 +342,8 @@ function generateRichSectionMarkdown(
   return markdown;
 }
 
-export const cli = (argv: string[]) => {
-  if (argv.includes("--help") || argv.includes("-h")) {
-    console.log(`
+function printHelp() {
+  console.log(`
 USAGE:
     walkthroughgen generate <yaml-file> [options]
 
@@ -352,241 +351,234 @@ OPTIONS:
     --help, -h    Show help
     generate <yaml-file>    Generate markdown from YAML file
         `);
+}
+
+function processFoldersTarget(data: WalkthroughData, yamlPath: string, projectRoot: string) {
+  if (!data.targets) return;
+
+  for (const target of data.targets) {
+    if (target.folders && typeof target.folders === 'object' && target.folders.path) {
+      const currentFoldersTarget = target.folders;
+      const foldersBasePath = path.join(path.dirname(yamlPath), currentFoldersTarget.path);
+      console.log('Creating folders base path:', foldersBasePath);
+      fs.mkdirSync(foldersBasePath, { recursive: true });
+
+      const workingDirName = `.tmp-working-${Date.now()}`;
+      const workingDir = path.join(foldersBasePath, workingDirName);
+      console.log('Creating working directory:', workingDir);
+      fs.mkdirSync(workingDir, { recursive: true });
+
+      try {
+        if (data.sections) {
+          let visibleSectionIndex = 0;
+          data.sections.forEach((section, originalIndex) => {
+            const baseName = getSectionBaseName(section);
+            const logSectionIdentifier = `${String(originalIndex).padStart(2, '0')}-${baseName}`;
+            console.log('Processing section:', logSectionIdentifier, 'with name:', section.name);
+
+            const shouldSkip = currentFoldersTarget.skip?.includes(section.name || '');
+            let sectionPathForApplySteps: string | null = null;
+
+            if (!shouldSkip) {
+              const sectionFolderName = `${String(visibleSectionIndex).padStart(2, '0')}-${baseName}`;
+              const sectionPath = path.join(foldersBasePath, sectionFolderName);
+              console.log('Creating section folder:', sectionPath);
+              fs.mkdirSync(sectionPath, { recursive: true });
+
+              if (fs.existsSync(workingDir) && fs.readdirSync(workingDir).length > 0) {
+                copyDirectory(workingDir, sectionPath);
+              }
+
+              const sectionMarkdown = generateRichSectionMarkdown(section, projectRoot, sectionPath, data.targets);
+              fs.writeFileSync(path.join(sectionPath, 'README.md'), sectionMarkdown);
+
+              sectionPathForApplySteps = sectionPath;
+              visibleSectionIndex++;
+            }
+
+            applyStepsToWorkingDir(section.steps, projectRoot, workingDir, sectionPathForApplySteps);
+          });
+
+          if (currentFoldersTarget.final?.dirName) {
+            const finalDirPath = path.join(foldersBasePath, currentFoldersTarget.final.dirName);
+            fs.mkdirSync(finalDirPath, { recursive: true });
+            copyDirectory(workingDir, finalDirPath);
+
+            const finalReadme = data.sections
+              .filter(s => !currentFoldersTarget.skip?.includes(s.name || ''))
+              .map(s => generateSectionMarkdown(s))
+              .join('\n');
+            fs.writeFileSync(path.join(finalDirPath, 'README.md'), finalReadme);
+          }
+        }
+      } finally {
+        if (fs.existsSync(workingDir)) {
+          fs.rmSync(workingDir, { recursive: true, force: true });
+        }
+      }
+    }
+  }
+}
+
+function generateWalkthroughMarkdown(data: WalkthroughData, projectRoot: string): string {
+  let markdown = `# ${data.title}\n\n${data.text}\n\n`;
+  const virtualFileState = new Map<string, string>();
+
+  if (!data.sections) return markdown;
+
+  for (const section of data.sections) {
+    markdown += `## ${section.title}\n\n`;
+    if (section.text) {
+      markdown += `${section.text}\n\n`;
+    }
+    if (!section.steps) continue;
+
+    for (const step of section.steps) {
+      if (step.text) {
+        markdown += `${step.text}\n\n`;
+      }
+      if (step.file) {
+        const srcAbsolutePath = path.resolve(projectRoot, step.file.src);
+        const destRelativePath = path.normalize(step.file.dest);
+
+        let newContent: string;
+        try {
+          newContent = fs.readFileSync(srcAbsolutePath, 'utf8');
+        } catch (error: any) {
+          console.warn(`Warning: Could not read source file ${srcAbsolutePath} for step: ${step.text || 'Unnamed step'}`);
+          continue;
+        }
+
+        const isExistingVirtualFile = virtualFileState.has(destRelativePath);
+        const oldContent = isExistingVirtualFile ? virtualFileState.get(destRelativePath)! : '';
+
+        if (isExistingVirtualFile) {
+          const shouldDiff = data.targets?.[0]?.onChange?.diff === true;
+          let diffPrintedThisStep = false;
+
+          if (shouldDiff && oldContent !== newContent) {
+            const diffOutput = formatMinimalDiff(destRelativePath, oldContent, newContent);
+            if (diffOutput) {
+              markdown += diffOutput;
+              diffPrintedThisStep = true;
+            }
+          }
+
+          const showCp = data.targets?.[0]?.onChange?.cp !== false;
+          if (showCp) {
+            const cpCommand = `cp ${step.file.src} ${step.file.dest}`;
+            if (diffPrintedThisStep) {
+              markdown += `<details>\n<summary>skip this step</summary>\n\n`;
+              markdown += `    ${cpCommand}\n\n`;
+              markdown += `</details>\n\n`;
+            } else {
+              markdown += `    ${cpCommand}\n\n`;
+
+              let lang = path.extname(step.file.src).substring(1);
+              if (lang === 'baml') lang = 'rust';
+              markdown += `<details>\n<summary>show file</summary>\n\n`;
+              markdown += `\`\`\`${lang}\n`;
+              markdown += `// ${step.file.src}\n`;
+              markdown += `${newContent.trim()}\n`;
+              markdown += `\`\`\`\n\n`;
+              markdown += `</details>\n\n`;
+            }
+          }
+        } else {
+          const showCpForNew = data.targets?.[0]?.newFiles?.cp !== false;
+          if (showCpForNew) {
+            const cpCommand = `cp ${step.file.src} ${step.file.dest}`;
+            markdown += `    ${cpCommand}\n\n`;
+
+            let lang = path.extname(step.file.src).substring(1);
+            if (lang === 'baml') lang = 'rust';
+            markdown += `<details>\n<summary>show file</summary>\n\n`;
+            markdown += `\`\`\`${lang}\n`;
+            markdown += `// ${step.file.src}\n`;
+            markdown += `${newContent.trim()}\n`;
+            markdown += `\`\`\`\n\n`;
+            markdown += `</details>\n\n`;
+          }
+        }
+
+        virtualFileState.set(destRelativePath, newContent);
+      }
+      if (step.command) {
+        markdown += `    ${step.command.trim()}\n\n`;
+      }
+      if (step.results) {
+        for (const result of step.results) {
+          markdown += `${result.text}\n\n`;
+          if (result.code) {
+            markdown += result.code.trim().split('\n').map(line => `    ${line}`).join('\n') + '\n\n';
+          }
+        }
+      }
+    }
+  }
+
+  return markdown;
+}
+
+function handleGenerateCommand(argv: string[]) {
+  if (!argv[1]) {
+    console.error("Error: YAML file path is required for 'generate' command.");
+    console.log("Usage: walkthroughgen generate <yaml-file>");
+    return;
+  }
+
+  const yamlPath = argv[1];
+  let yamlContent;
+  try {
+    yamlContent = fs.readFileSync(yamlPath, 'utf8');
+  } catch (error: any) {
+    console.error(`Error: Could not read YAML file at '${yamlPath}'.`);
+    console.error(error.message);
+    return;
+  }
+
+  let data: WalkthroughData;
+  try {
+    data = yaml.load(yamlContent) as WalkthroughData;
+  } catch (error: any) {
+    console.error(`Error: Could not parse YAML content from '${yamlPath}'.`);
+    console.error(error.message);
+    return;
+  }
+
+  if (!data || typeof data.title !== 'string' || typeof data.text !== 'string') {
+    console.error(`Error: Invalid YAML structure in '${yamlPath}'. Missing required 'title' or 'text' fields.`);
+    return;
+  }
+
+  const projectRoot = path.dirname(yamlPath);
+
+  processFoldersTarget(data, yamlPath, projectRoot);
+
+  const markdown = generateWalkthroughMarkdown(data, projectRoot);
+
+  const outputPath = data.targets?.[0]?.markdown
+    ? path.join(path.dirname(yamlPath), data.targets[0].markdown)
+    : path.join(path.dirname(yamlPath), 'walkthrough.md');
+
+  try {
+    fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+    fs.writeFileSync(outputPath, markdown);
+    console.log(`Successfully generated walkthrough to ${outputPath}`);
+  } catch (error: any) {
+    console.error(`Error: Could not write markdown file to '${outputPath}'.`);
+    console.error(error.message);
+  }
+}
+
+export const cli = (argv: string[]) => {
+  if (argv.includes("--help") || argv.includes("-h")) {
+    printHelp();
     return;
   }
 
   if (argv[0] === "generate") {
-    if (!argv[1]) {
-      console.error("Error: YAML file path is required for 'generate' command.");
-      console.log("Usage: walkthroughgen generate <yaml-file>");
-      return;
-    }
-
-    const yamlPath = argv[1];
-    let yamlContent;
-    try {
-      yamlContent = fs.readFileSync(yamlPath, 'utf8');
-    } catch (error: any) {
-      console.error(`Error: Could not read YAML file at '${yamlPath}'.`);
-      console.error(error.message);
-      return;
-    }
-    
-    let data: WalkthroughData;
-    try {
-      data = yaml.load(yamlContent) as WalkthroughData;
-    } catch (error: any) {
-      console.error(`Error: Could not parse YAML content from '${yamlPath}'.`);
-      console.error(error.message);
-      return;
-    }
-
-    if (!data || typeof data.title !== 'string' || typeof data.text !== 'string') {
-      console.error(`Error: Invalid YAML structure in '${yamlPath}'. Missing required 'title' or 'text' fields.`);
-      return;
-    }
-
-    // Track virtual file state for diff generation
-    const projectRoot = path.dirname(yamlPath);
-    const virtualFileState = new Map<string, string>();
-    
-    // Process folders target first
-    if (data.targets) {
-      for (const target of data.targets) {
-        // Ensure target.folders is an object with a path property
-        if (target.folders && typeof target.folders === 'object' && target.folders.path) {
-          const currentFoldersTarget = target.folders; // Assign to a new const for type narrowing
-          const foldersBasePath = path.join(path.dirname(yamlPath), currentFoldersTarget.path);
-          console.log('Creating folders base path:', foldersBasePath);
-          fs.mkdirSync(foldersBasePath, { recursive: true });
-
-          // Create a temporary working directory to build up state
-          const workingDirName = `.tmp-working-${Date.now()}`;
-          const workingDir = path.join(foldersBasePath, workingDirName);
-          console.log('Creating working directory:', workingDir);
-          fs.mkdirSync(workingDir, { recursive: true });
-
-          try {
-            // Create section folders and build up working state
-            if (data.sections) {
-              let visibleSectionIndex = 0; // Counter for non-skipped sections
-              data.sections.forEach((section, originalIndex) => {
-                const baseName = getSectionBaseName(section);
-                
-                // For logging, use original index to be clear about which section from YAML it is
-                const logSectionIdentifier = `${String(originalIndex).padStart(2, '0')}-${baseName}`;
-                console.log('Processing section:', logSectionIdentifier, 'with name:', section.name);
-                
-                const shouldSkip = currentFoldersTarget.skip?.includes(section.name || '');
-
-                let sectionPathForApplySteps: string | null = null;
-
-                if (!shouldSkip) {
-                  // Use visibleSectionIndex for the actual folder name
-                  const sectionFolderName = `${String(visibleSectionIndex).padStart(2, '0')}-${baseName}`;
-                  const sectionPath = path.join(foldersBasePath, sectionFolderName);
-                  console.log('Creating section folder:', sectionPath);
-                  fs.mkdirSync(sectionPath, { recursive: true });
-
-                  // Copy current working state to section folder
-                  if (fs.existsSync(workingDir) && fs.readdirSync(workingDir).length > 0) {
-                    copyDirectory(workingDir, sectionPath);
-                  }
-
-                  // Generate and write section README
-                  const sectionMarkdown = generateRichSectionMarkdown(section, projectRoot, sectionPath, data.targets);
-                  fs.writeFileSync(path.join(sectionPath, 'README.md'), sectionMarkdown);
-                  
-                  sectionPathForApplySteps = sectionPath;
-                  visibleSectionIndex++; // Increment only for sections that get a folder
-                }
-                
-                // Apply steps to working directory
-                applyStepsToWorkingDir(section.steps, projectRoot, workingDir, sectionPathForApplySteps);
-              });
-
-              // Create final directory if specified
-              if (currentFoldersTarget.final?.dirName) {
-                const finalDirPath = path.join(foldersBasePath, currentFoldersTarget.final.dirName);
-                fs.mkdirSync(finalDirPath, { recursive: true });
-                copyDirectory(workingDir, finalDirPath);
-
-                // Optional: Generate cumulative README for final directory
-                const finalReadme = data.sections
-                  .filter(s => !currentFoldersTarget.skip?.includes(s.name || ''))
-                  .map(s => generateSectionMarkdown(s))
-                  .join('\n');
-                fs.writeFileSync(path.join(finalDirPath, 'README.md'), finalReadme);
-              }
-            }
-          } finally {
-            // Clean up working directory
-            if (fs.existsSync(workingDir)) {
-              fs.rmSync(workingDir, { recursive: true, force: true });
-            }
-          }
-        }
-      }
-    }
-    
-    let markdown = `# ${data.title}\n\n${data.text}\n\n`;
-    
-    if (data.sections) {
-      for (const section of data.sections) {
-        markdown += `## ${section.title}\n\n`;
-        if (section.text) {
-          markdown += `${section.text}\n\n`;
-        }
-        if (section.steps) {
-          for (const step of section.steps) {
-            if (step.text) { // Only add step.text if it exists
-              markdown += `${step.text}\n\n`;
-            }
-            if (step.file) {
-              const srcAbsolutePath = path.resolve(projectRoot, step.file.src);
-              const destRelativePath = path.normalize(step.file.dest);
-
-              let newContent: string;
-              try {
-                newContent = fs.readFileSync(srcAbsolutePath, 'utf8');
-              } catch (error: any) {
-                console.warn(`Warning: Could not read source file ${srcAbsolutePath} for step: ${step.text || 'Unnamed step'}`);
-                continue;
-              }
-
-              const isExistingVirtualFile = virtualFileState.has(destRelativePath);
-              const oldContent = isExistingVirtualFile ? virtualFileState.get(destRelativePath)! : '';
-
-              if (isExistingVirtualFile) {
-                // File is being changed/overwritten
-                const shouldDiff = data.targets?.[0]?.onChange?.diff === true;
-                let diffPrintedThisStep = false;
-
-                if (shouldDiff && oldContent !== newContent) {
-                  const diffOutput = formatMinimalDiff(destRelativePath, oldContent, newContent);
-                  if (diffOutput) {
-                    markdown += diffOutput;
-                    diffPrintedThisStep = true;
-                  }
-                }
-
-                const showCp = data.targets?.[0]?.onChange?.cp !== false;
-                if (showCp) {
-                  const cpCommand = `cp ${step.file.src} ${step.file.dest}`;
-                  if (diffPrintedThisStep) {
-                    markdown += `<details>\n<summary>skip this step</summary>\n\n`;
-                    markdown += `    ${cpCommand}\n\n`;
-                    markdown += `</details>\n\n`;
-                  } else {
-                    markdown += `    ${cpCommand}\n\n`;
-                    
-                    // Add "show file" details block
-                    let lang = path.extname(step.file.src).substring(1);
-                    if (lang === 'baml') {
-                      lang = 'rust';
-                    }
-                    markdown += `<details>\n<summary>show file</summary>\n\n`;
-                    markdown += `\`\`\`${lang}\n`;
-                    markdown += `// ${step.file.src}\n`;
-                    markdown += `${newContent.trim()}\n`;
-                    markdown += `\`\`\`\n\n`;
-                    markdown += `</details>\n\n`;
-                  }
-                }
-              } else {
-                // New file
-                const showCpForNew = data.targets?.[0]?.newFiles?.cp !== false;
-                if (showCpForNew) {
-                  const cpCommand = `cp ${step.file.src} ${step.file.dest}`;
-                  markdown += `    ${cpCommand}\n\n`;
-
-                  // Add "show file" details block
-                  let lang = path.extname(step.file.src).substring(1);
-                  if (lang === 'baml') {
-                    lang = 'rust';
-                  }
-                  markdown += `<details>\n<summary>show file</summary>\n\n`;
-                  markdown += `\`\`\`${lang}\n`;
-                  markdown += `// ${step.file.src}\n`;
-                  markdown += `${newContent.trim()}\n`;
-                  markdown += `\`\`\`\n\n`;
-                  markdown += `</details>\n\n`;
-                }
-              }
-
-              virtualFileState.set(destRelativePath, newContent);
-            }
-            if (step.command) { // Always show commands in markdown
-              let commandLine = `    ${step.command.trim()}`;
-              markdown += commandLine;
-              markdown += "\n\n";
-            }
-            if (step.results) {
-              for (const result of step.results) {
-                markdown += `${result.text}\n\n`;
-                if (result.code) {
-                  markdown += result.code.trim().split('\n').map(line => `    ${line}`).join('\n') + '\n\n';
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-
-    const outputPath = data.targets?.[0]?.markdown 
-      ? path.join(path.dirname(yamlPath), data.targets[0].markdown)
-      : path.join(path.dirname(yamlPath), 'walkthrough.md');
-    
-    try {
-      fs.mkdirSync(path.dirname(outputPath), { recursive: true });
-      fs.writeFileSync(outputPath, markdown);
-      console.log(`Successfully generated walkthrough to ${outputPath}`);
-    } catch (error: any) {
-      console.error(`Error: Could not write markdown file to '${outputPath}'.`);
-      console.error(error.message);
-      return;
-    }
+    handleGenerateCommand(argv);
     return;
   }
 
