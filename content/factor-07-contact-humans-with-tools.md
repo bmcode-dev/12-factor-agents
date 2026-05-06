@@ -49,19 +49,30 @@ Later, you might receive a webhook from a system that handles slack, email, sms,
 
 ```python
 
+async def process_thread(thread: Thread):
+  while True:
+    next_step = await determine_next_step(thread_to_prompt(thread))
+    thread.events.append(next_step)
+    result = await handle_next_step(thread, next_step)
+
+    if next_step.intent == 'request_human_input':
+      # Break loop and wait for the next webhook
+      break
+    elif next_step.intent == 'done_for_now':
+      # Agent is finished
+      break
+
 @app.post('/webhook')
-def webhook(req: Request):
+async def webhook(req: Request):
   thread_id = req.body.threadId
   thread = await load_state(thread_id)
-  thread.events.push({
+  thread.events.append({
     type: 'response_from_human',
     data: req.body
   })
-  # ... simplified for brevity, you likely don't want to block the web worker here
-  next_step = await determine_next_step(thread_to_prompt(thread))
-  thread.events.append(next_step)
-  result = await handle_next_step(thread, next_step)
-  # todo - loop or break or whatever you want
+
+  # run in background so we don't block the web worker
+  asyncio.create_task(process_thread(thread))
 
   return {"status": "ok"}
 ```
