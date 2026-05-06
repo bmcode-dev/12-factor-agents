@@ -2,6 +2,7 @@ import express, { Request, Response } from 'express';
 import { Thread, agentLoop as innerLoop, handleNextStep } from '../src/agent';
 import { FileSystemThreadStore, ThreadStore } from '../src/state';
 import { ContactChannel, FunctionCall, HumanContact, humanlayer, V1Beta2EmailEventReceived, V1Beta2HumanContactCompleted, V1Beta2SlackEventReceived } from '@humanlayer/sdk';
+import { z } from 'zod';
 
 const app = express();
 app.use(express.json());
@@ -48,6 +49,41 @@ type V1Beta3FunctionCallCompleted = {
 
 type V1Beta3Event = V1Beta3ConversationCreated | V1Veta3HumanContactCompleted | V1Beta3FunctionCallCompleted;
 
+const EventSchema = z.discriminatedUnion("type", [
+    z.object({
+        is_test: z.boolean(),
+        type: z.literal("conversation.created"),
+        event: z.object({
+            user_message: z.string(),
+            contact_channel_id: z.string().or(z.number()),
+            agent_name: z.string().optional()
+        })
+    }),
+    z.object({
+        is_test: z.boolean(),
+        type: z.literal("human_contact.completed"),
+        event: z.object({
+            contact_channel_id: z.string().or(z.number()),
+            spec: z.any(),
+            status: z.object({
+                response: z.string()
+            })
+        })
+    }),
+    z.object({
+        is_test: z.boolean(),
+        type: z.literal("function_call.completed"),
+        event: z.object({
+            contact_channel_id: z.string().or(z.number()),
+            spec: z.any(),
+            status: z.discriminatedUnion("approved", [
+                z.object({ approved: z.literal(true) }),
+                z.object({ approved: z.literal(false), comment: z.string() })
+            ]).optional()
+        })
+    })
+]);
+
 const notFound = (res: Response) => {
     res.status(404).json({
         error: 'Not Found',
@@ -57,8 +93,16 @@ const notFound = (res: Response) => {
 }
 
 const outerLoop = async (req: Request, res: Response) => {
-    console.log("outerLoop", req.body);
-    const body = req.body as V1Beta3Event;
+    const parsedBody = EventSchema.safeParse(req.body);
+    if (!parsedBody.success) {
+        res.status(400).json({
+            error: 'Bad Request',
+            message: 'Invalid request payload',
+            details: parsedBody.error.format()
+        });
+        return;
+    }
+    const body = parsedBody.data as V1Beta3Event;
     const hl = humanlayer({
         runId: process.env.HUMANLAYER_RUN_ID || `12fa-agent`,
         contactChannel: {
@@ -80,7 +124,7 @@ const outerLoop = async (req: Request, res: Response) => {
                 notFound(res);
                 return;
             }
-            thread = store.get(threadId);
+            thread = await store.get(threadId);
             if (!thread) {
                 notFound(res);
                 return;
@@ -92,7 +136,7 @@ const outerLoop = async (req: Request, res: Response) => {
     /* handle the response event */
     if (body.type === "function_call.completed" && body.event.status?.approved) {
         // run the function call and add the result to the thread
-        thread = await handleNextStep(thread.lastEvent().data, thread);
+        thread = (await handleNextStep(thread.lastEvent().data, thread)) as Thread;
     } else if (body.type === "function_call.completed" && !body.event.status?.approved) {
         // add the denial to the thread
         thread.events.push({
@@ -111,11 +155,11 @@ const outerLoop = async (req: Request, res: Response) => {
 
     /* run the inner loop */
     await Promise.resolve().then(async() => {
-        const newThread = await innerLoop(thread);
+        const newThread = await innerLoop(thread as Thread);
         if (threadId) {
             store.update(threadId, newThread);
         } else {
-            threadId = store.create(newThread);
+            threadId = await store.create(newThread);
         }
         // we exited the inner loop, send to human
         const lastEvent = newThread.lastEvent();
@@ -146,7 +190,7 @@ const outerLoop = async (req: Request, res: Response) => {
                         }
                     }
                 });
-                console.log("created function call", {intent, kwargs});
+                console.log("created function call", {intent});
                 break;
         }
     });
