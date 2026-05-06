@@ -46,6 +46,10 @@ type V1Beta3FunctionCallCompleted = {
     } & CompletedFunctionCall
 }
 
+export type V1Beta3ContactChannel = ContactChannel & {
+    channel_id: number;
+}
+
 type V1Beta3Event = V1Beta3ConversationCreated | V1Veta3HumanContactCompleted | V1Beta3FunctionCallCompleted;
 
 const notFound = (res: Response) => {
@@ -63,7 +67,7 @@ const outerLoop = async (req: Request, res: Response) => {
         runId: process.env.HUMANLAYER_RUN_ID || `12fa-agent`,
         contactChannel: {
             channel_id: body.event.contact_channel_id,
-        } as ContactChannel // todo export this type flavor
+        } as V1Beta3ContactChannel
     });
 
     /* get the thread or make a new one*/
