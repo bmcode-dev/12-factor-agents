@@ -206,12 +206,12 @@ function formatMinimalDiff(filePath: string, oldContent: string, newContent: str
   return null;
 }
 
-function generateRichSectionMarkdown(
+async function generateRichSectionMarkdown(
   section: Section,
   projectRoot: string,
   sectionWorkingDir: string,
   walkthroughTargets: WalkthroughData['targets']
-): string {
+): Promise<string> {
   let markdown = `# ${section.title}\n\n`;
   if (section.text) {
     markdown += `${section.text}\n\n`;
@@ -220,24 +220,25 @@ function generateRichSectionMarkdown(
   // Initialize section's virtual file state from the actual files in sectionWorkingDir
   const sectionVirtualFileState = new Map<string, string>();
   if (fs.existsSync(sectionWorkingDir)) {
-    const readFilesRecursively = (dir: string) => {
-      const entries = fs.readdirSync(dir, { withFileTypes: true });
-      for (const entry of entries) {
+    const readFilesRecursively = async (dir: string): Promise<void> => {
+      const entries = await fs.promises.readdir(dir, { withFileTypes: true });
+      const promises = entries.map(async (entry) => {
         const fullPath = path.join(dir, entry.name);
-        const relativePath = path.relative(sectionWorkingDir, fullPath);
         if (entry.isDirectory()) {
-          readFilesRecursively(fullPath);
+          await readFilesRecursively(fullPath);
         } else {
           try {
-            const content = fs.readFileSync(fullPath, 'utf8');
+            const content = await fs.promises.readFile(fullPath, 'utf8');
+            const relativePath = path.relative(sectionWorkingDir, fullPath);
             sectionVirtualFileState.set(relativePath, content);
           } catch (error) {
             console.warn(`Warning: Could not read file ${fullPath} for section README state`);
           }
         }
-      }
+      });
+      await Promise.all(promises);
     };
-    readFilesRecursively(sectionWorkingDir);
+    await readFilesRecursively(sectionWorkingDir);
   }
 
   if (section.steps) {
@@ -342,7 +343,7 @@ function generateRichSectionMarkdown(
   return markdown;
 }
 
-export const cli = (argv: string[]) => {
+export const cli = async (argv: string[]) => {
   if (argv.includes("--help") || argv.includes("-h")) {
     console.log(`
 USAGE:
@@ -410,7 +411,7 @@ OPTIONS:
             // Create section folders and build up working state
             if (data.sections) {
               let visibleSectionIndex = 0; // Counter for non-skipped sections
-              data.sections.forEach((section, originalIndex) => {
+              for (const [originalIndex, section] of data.sections.entries()) {
                 const baseName = getSectionBaseName(section);
                 
                 // For logging, use original index to be clear about which section from YAML it is
@@ -434,7 +435,7 @@ OPTIONS:
                   }
 
                   // Generate and write section README
-                  const sectionMarkdown = generateRichSectionMarkdown(section, projectRoot, sectionPath, data.targets);
+                  const sectionMarkdown = await generateRichSectionMarkdown(section, projectRoot, sectionPath, data.targets);
                   fs.writeFileSync(path.join(sectionPath, 'README.md'), sectionMarkdown);
                   
                   sectionPathForApplySteps = sectionPath;
@@ -443,7 +444,7 @@ OPTIONS:
                 
                 // Apply steps to working directory
                 applyStepsToWorkingDir(section.steps, projectRoot, workingDir, sectionPathForApplySteps);
-              });
+              }
 
               // Create final directory if specified
               if (currentFoldersTarget.final?.dirName) {

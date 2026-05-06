@@ -1,1 +1,5 @@
 .promptx
+packages/walkthroughgen/benchmark/test-dir/
+packages/walkthroughgen/benchmark/test-dir-large/
+node_modules/
+packages/walkthroughgen/benchmark/

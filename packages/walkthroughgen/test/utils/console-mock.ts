@@ -3,7 +3,7 @@
  * @param callback The function to execute while console is mocked
  * @returns The captured console output (both log and error messages)
  */
-export const withMockedConsole = (callback: () => void): string => {
+export const withMockedConsole = async (callback: () => Promise<void> | void): Promise<string> => {
   const originalConsoleLog = console.log;
   const originalConsoleError = console.error;
   let capturedOutput: string[] = [];
@@ -17,7 +17,7 @@ export const withMockedConsole = (callback: () => void): string => {
   };
 
   try {
-    callback();
+    await callback();
   } finally {
     console.log = originalConsoleLog;
     console.error = originalConsoleError;
