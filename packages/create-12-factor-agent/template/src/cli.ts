@@ -25,13 +25,6 @@ export async function cliOuterLoop(message: string) {
         // everything on CLI
         const responseEvent = await askHumanCLI(lastEvent);
         newThread.events.push(responseEvent);
-        // if (lastEvent.data.intent === "request_approval_from_manager") {
-        //     const responseEvent = await askManager(lastEvent);
-        //     thread.events.push(responseEvent);
-        // } else {
-        //     const responseEvent = await askHumanCLI(lastEvent);
-        //     thread.events.push(responseEvent);
-        // }
         await threadStore.update(threadId, newThread);
     }
 }
@@ -44,25 +37,6 @@ export async function cli() {
 
     await cliOuterLoop(message);
 }
-
-// async function askManager(lastEvent: Event): Promise<Event> {
-//     const hl = humanlayer({
-//         contactChannel: {
-//              email: {
-//                 address: process.env.HUMANLAYER_EMAIL_ADDRESS || "manager@example.com"
-//             }
-//         }
-//     })
-//     const resp = await hl.fetchHumanResponse({
-//         spec: {
-//             msg: lastEvent.data.message
-//         }
-//      })
-//      return {
-//         type: "manager_response",
-//         data: resp
-//      }
-// }
 
 async function askHumanCLI(lastEvent: Event): Promise<Event> {
 
