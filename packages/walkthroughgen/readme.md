@@ -142,7 +142,6 @@ steps:
 steps:
   - text: "Install dependencies"
     command: "npm install"
-    incremental: true  # run when building up folders target
 ```
 
 #### Command Results
@@ -213,9 +212,8 @@ See the [examples](./examples) directory for complete examples:
 
 1. Use meaningful section names - they become folder names
 2. Include context in step text
-3. Use `incremental: true` for commands that modify state
-4. Leverage diffs to highlight important changes
-5. Use the `skip` array to exclude setup/cleanup sections from output
+3. Leverage diffs to highlight important changes
+4. Use the `skip` array to exclude setup/cleanup sections from output
 
 ## Contributing
 

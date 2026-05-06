@@ -101,15 +101,6 @@ function applyStepsToWorkingDir(
       }
     }
 
-    // Handle command execution - only run if incremental is explicitly true
-    if (step.command && step.incremental === true) {
-      try {
-        execSync(step.command, { cwd: workingDir, stdio: 'inherit' });
-      } catch (error) {
-        console.error(`Error executing incremental command "${step.command}" in ${workingDir}:`, error);
-        // Log error but continue, matching behavior of file copy errors
-      }
-    }
   }
 }
 
