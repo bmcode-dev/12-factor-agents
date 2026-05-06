@@ -53,7 +53,6 @@ export async function handleNextStep(nextStep: CalculatorTool, thread: Thread): 
     switch (nextStep.intent) {
         case "add":
             result = nextStep.a + nextStep.b;
-            console.log("tool_response", result);
             thread.events.push({
                 "type": "tool_response",
                 "data": result
@@ -61,7 +60,6 @@ export async function handleNextStep(nextStep: CalculatorTool, thread: Thread): 
             return thread;
         case "subtract":
             result = nextStep.a - nextStep.b;
-            console.log("tool_response", result);
             thread.events.push({
                 "type": "tool_response",
                 "data": result
@@ -69,7 +67,6 @@ export async function handleNextStep(nextStep: CalculatorTool, thread: Thread): 
             return thread;
         case "multiply":
             result = nextStep.a * nextStep.b;
-            console.log("tool_response", result);
             thread.events.push({
                 "type": "tool_response",
                 "data": result
@@ -77,7 +74,6 @@ export async function handleNextStep(nextStep: CalculatorTool, thread: Thread): 
             return thread;
         case "divide":
             result = nextStep.a / nextStep.b;
-            console.log("tool_response", result);
             thread.events.push({
                 "type": "tool_response",
                 "data": result
@@ -89,7 +85,6 @@ export async function handleNextStep(nextStep: CalculatorTool, thread: Thread): 
 export async function agentLoop(thread: Thread): Promise<Thread> {
     while (true) {
         const nextStep = await b.DetermineNextStep(thread.serializeForLLM());
-        console.log("nextStep", nextStep);
 
         thread.events.push({
             "type": "tool_call",

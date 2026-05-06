@@ -57,7 +57,6 @@ const notFound = (res: Response) => {
 }
 
 const outerLoop = async (req: Request, res: Response) => {
-    console.log("outerLoop", req.body);
     const body = req.body as V1Beta3Event;
     const hl = humanlayer({
         runId: process.env.HUMANLAYER_RUN_ID || `12fa-agent`,
@@ -146,7 +145,6 @@ const outerLoop = async (req: Request, res: Response) => {
                         }
                     }
                 });
-                console.log("created function call", {intent, kwargs});
                 break;
         }
     });
