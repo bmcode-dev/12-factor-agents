@@ -2,7 +2,6 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as yaml from 'js-yaml';
 import * as Diff from 'diff';
-import { execSync } from 'child_process';
 
 interface Section {
   title: string;
@@ -101,15 +100,6 @@ function applyStepsToWorkingDir(
       }
     }
 
-    // Handle command execution - only run if incremental is explicitly true
-    if (step.command && step.incremental === true) {
-      try {
-        execSync(step.command, { cwd: workingDir, stdio: 'inherit' });
-      } catch (error) {
-        console.error(`Error executing incremental command "${step.command}" in ${workingDir}:`, error);
-        // Log error but continue, matching behavior of file copy errors
-      }
-    }
   }
 }
 
